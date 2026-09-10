@@ -1,0 +1,152 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+CLEAN=0
+for arg in "$@"; do
+  case "$arg" in
+    -c|--clean) CLEAN=1 ;;
+    *) echo "Usage: bin/test [-c|--clean]" >&2; exit 2 ;;
+  esac
+done
+
+COMPILER_DIR="$(cd ../purust && pwd)"
+if [ "$CLEAN" = 1 ]; then
+  echo "=== Recompiling purust ==="
+  (cd "$COMPILER_DIR" && npm run build)
+fi
+
+# Prefer the sibling TAST fork; PURS can select another build explicitly.
+if [ -n "${PURS:-}" ]; then
+  PURS_BIN="$(command -v "$PURS")"
+else
+  FORK_BUILDS=("$COMPILER_DIR"/../../purescript/.stack-work/dist/*/*/build/purs/purs)
+  if [ "${#FORK_BUILDS[@]}" = 1 ] && [ -x "${FORK_BUILDS[0]}" ]; then
+    PURS_BIN="${FORK_BUILDS[0]}"
+  else
+    PURS_BIN="$(command -v purs)"
+  fi
+fi
+export PATH="$(dirname "$PURS_BIN"):$PATH"
+
+# Clean this package only. Always regenerate its TAST and Rust output.
+rm -rf output
+if [ "$CLEAN" = 1 ]; then
+  rm -rf .spago .cache
+fi
+
+echo "=== Building TAST and generating Rust with spago ==="
+spago build
+node -e 'const fs = require("node:fs"); const m = JSON.parse(fs.readFileSync("output/Test.Main/corefn.json", "utf8")); if (!Array.isArray(m.dataDecls)) { console.error("A TAST-enabled PureScript fork is required; set PURS to its executable."); process.exit(1); }'
+
+echo "=== Compiling Rust FFI and tests ==="
+cargo build --manifest-path output/purust_output/Cargo.toml
+
+echo "=== Checking the existing console output ==="
+BINARY="output/purust_output/target/debug/purust_output"
+"$BINARY" > output/actual_output.txt 2>&1
+diff -u test/expected_output.txt output/actual_output.txt
+echo "[OK] original console output"
+
+run_case() {
+  "$BINARY" "$1" > "output/$2.stdout" 2> "output/$2.stderr"
+}
+
+run_case 1 levels
+cat > output/levels.expected.stdout <<'EOF'
+direct log
+direct info
+direct debug
+42
+true
+"direct show"
+class log
+class info
+class debug
+43
+false
+"class show"
+multiline
+EOF
+printf '  a\n  \n  b\n  \nunindented\n' >> output/levels.expected.stdout
+cat > output/levels.expected.stderr <<'EOF'
+direct warn
+direct error
+false
+7
+class warn
+class error
+true
+8
+  c
+  d
+EOF
+printf '  \n' >> output/levels.expected.stderr
+diff -u output/levels.expected.stdout output/levels.stdout
+diff -u output/levels.expected.stderr output/levels.stderr
+echo "[OK] levels, Show helpers, streams and multiline groups"
+
+run_case 2 replay
+cat > output/replay.expected.stdout <<'EOF'
+before construction
+constructed
+deferred
+deferred
+constructed
+replayed
+  inside
+replayed
+  inside
+value
+42
+EOF
+diff -u output/replay.expected.stdout output/replay.stdout
+test ! -s output/replay.stderr
+echo "[OK] deferred effects, replay and grouped return value"
+
+run_case 3 timers
+cat > output/timers.expected.stderr <<'EOF'
+Warning: Label 'first' already exists for console.time()
+Warning: No such label 'first' for console.timeLog()
+Warning: No such label 'first' for console.timeEnd()
+EOF
+diff -u output/timers.expected.stderr output/timers.stderr
+# Check real durations and lifecycle without depending on machine speed.
+awk '
+  NR == 1 { if ($0 != "timers") exit 1; next }
+  {
+    expected = NR == 4 ? "second:" : "first:"
+    if ($0 !~ /^  (first|second): [0-9]+\.[0-9][0-9][0-9]ms$/ || $1 != expected) exit 1
+    elapsed[NR] = $2 + 0
+  }
+  END {
+    if (NR != 6 || elapsed[2] < 20 || elapsed[3] < elapsed[2] + 20 ||
+        elapsed[4] < 8 || elapsed[5] < elapsed[3] + 8) exit 1
+  }
+' output/timers.stdout
+echo "[OK] real timers, duplicate labels, timeLog retention and timeEnd removal"
+
+run_case 4 clear
+printf 'clear\n  before\n  after\n' > output/clear.expected.stdout
+diff -u output/clear.expected.stdout output/clear.stdout
+test ! -s output/clear.stderr
+echo "[OK] clear with redirected output preserves groups"
+
+# The system script utility provides a terminal for the same compiled scenario.
+for terminal in xterm dumb; do
+  case "$(uname -s)" in
+    Darwin) TERM="$terminal" script -q /dev/null "$BINARY" 4 < <(sleep 1) > output/clear.tty.raw ;;
+    Linux) TERM="$terminal" script -q -e -c "$BINARY 4" /dev/null < <(sleep 1) > output/clear.tty.raw ;;
+    *) echo "Unsupported platform for the clear terminal test" >&2; exit 1 ;;
+  esac
+  tr -d '\r' < output/clear.tty.raw > output/clear.tty.stdout
+  if [ "$terminal" = xterm ]; then
+    printf 'clear\n  before\n\033[1;1H\033[0J  after\n\033[1;1H\033[0J' > output/clear.tty.expected
+  else
+    cp output/clear.expected.stdout output/clear.tty.expected
+  fi
+  diff -u output/clear.tty.expected output/clear.tty.stdout
+  echo "[OK] clear with TERM=$terminal in a terminal"
+done
+
+echo "Summary: 7 console scenarios passed."

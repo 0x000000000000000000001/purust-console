@@ -4,9 +4,13 @@ import Prelude
 
 import Effect (Effect)
 import Effect.Class.Console as Console
+import Test.Checks as Checks
 
 main :: Effect Unit
-main = do
+main = if Checks.scenario == 0 then baseline else Checks.run
+
+baseline :: Effect Unit
+baseline = do
   Console.log "log"
   Console.warn "warn"
   Console.error "error"
