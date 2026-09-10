@@ -24,6 +24,9 @@ and compiles and executes the tests with Cargo. `bin/test` skips rebuilding the
 compiler but still regenerates the test output. The sibling TAST-enabled
 PureScript fork is selected automatically; `PURS=/path/to/purs` overrides it.
 
+Both builds use Spago installed in the sibling compiler's `node_modules`
+by `npm install`, so an older global or ancestor installation cannot take over.
+
 Seven scenarios check the original output golden, stdout/stderr routing and
 `Show` helpers, nested and multiline groups, deferred and replayable effects,
 the value returned by `grouped`, timer lifecycle and elapsed durations, and

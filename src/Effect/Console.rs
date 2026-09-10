@@ -22,6 +22,7 @@ fn purust_console_effect(action: impl Fn(&mut PurustConsoleState) + 'static) -> 
 }
 
 fn purust_console_write(state: &PurustConsoleState, message: &str, stderr: bool) {
+    let message = purust_core::purust_string_to_utf8_lossy(message);
     let indentation = "  ".repeat(state.indentation);
     let output = format!("{}{}\n", indentation, message.replace('\n', &format!("\n{}", indentation)));
     if stderr {
@@ -37,7 +38,7 @@ fn purust_console_message(message: String, stderr: bool) -> UnknownType {
 
 fn purust_console_warning(message: &str) {
     // Runtime warnings are immediate and independent of console groups.
-    let _ = writeln!(std::io::stderr().lock(), "Warning: {}", message);
+    let _ = writeln!(std::io::stderr().lock(), "Warning: {}", purust_core::purust_string_to_utf8_lossy(message));
 }
 
 fn purust_console_timer(label: String, end: bool) -> UnknownType {
