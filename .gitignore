@@ -8,3 +8,8 @@ output/
 output.bak/
 package-lock.json
 test/actual_output.txt
+
+.spago/
+.cache/
+.DS_Store
+tmp/

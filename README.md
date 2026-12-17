@@ -18,14 +18,10 @@ Module documentation is [published on Pursuit](http://pursuit.purescript.org/pac
 
 ## Rust tests
 
-Run `bin/test -c` from this package. The Bash runner rebuilds the sibling
-`purust` compiler, clears this package's caches, generates fresh TAST and Rust,
-and compiles and executes the tests with Cargo. `bin/test` skips rebuilding the
-compiler but still regenerates the test output. The sibling TAST-enabled
-PureScript fork is selected automatically; `PURS=/path/to/purs` overrides it.
-
-Both builds use Spago installed in the sibling compiler's `node_modules`
-by `npm install`, so an older global or ancestor installation cannot take over.
+Run `./bin/test` from this package to compile and execute the PureScript and
+Rust FFI test suite with `purust` and Cargo. Pass `-c` (`./bin/test -c`) to
+clear this package's `.spago` and `.cache` first, or set
+`PURUST_BIN=/path/to/purust` to select another compiler binary.
 
 Seven scenarios check the original output golden, stdout/stderr routing and
 `Show` helpers, nested and multiline groups, deferred and replayable effects,
